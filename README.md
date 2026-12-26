@@ -1,17 +1,28 @@
-<<<<<<< HEAD
-# React + Vite
+# Ayush Raj — Portfolio & My Journey
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Personal portfolio website for **Ayush Raj** (Senior Full Stack Engineer & Senior Technical Lead @ Ernst & Young), built with React 19, Vite, Tailwind CSS, Framer Motion, and Three.js.
 
-Currently, two official plugins are available:
+Includes **My Journey** (`/journey`), an interactive rocket-themed career timeline game with Web Audio SFX, optional voice countdown, keyboard shortcuts, and responsive desktop/mobile layouts, plus a downloadable 1-page PDF CV at `/files/Ayush_Raj-Resume.pdf`.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react/README.md) uses [Babel](https://babeljs.io/) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+## Scripts
 
-## Expanding the ESLint configuration
+```bash
+npm install
+npm run dev      # Start local dev server
+npm run lint     # Run ESLint
+npm run build    # Production build
+npm run preview  # Preview production build
+```
 
-If you are developing a production application, we recommend using TypeScript and enable type-aware lint rules. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
-=======
-# ayush-portfolio
-ayush-portfolio
->>>>>>> 9798cfe4d6404e14eb501f69fc1ae757c5dc2680
+## Contact Form (Optional Backend)
+
+By default, the contact form opens a prefilled email draft to `ayushraj709@gmail.com` and provides a one-click copy button alongside direct phone and PDF CV download links. To submit messages in the background via Formspree, set:
+
+```bash
+VITE_FORMSPREE_URL=https://formspree.io/f/your-form-id
+```
+
+## Routes
+
+- `/` — Portfolio home (Hero, About, Dev Toolkit, 3D Showcase, Projects, Featured Work, Awards, Testimonials, Contact)
+- `/journey` — Interactive **My Journey** career game (`/devquest` redirects here)
