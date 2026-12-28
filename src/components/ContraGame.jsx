@@ -9,6 +9,13 @@ import {
   stopRetroMusic,
 } from "../utils/contraAudio";
 import VirtualJoystick from "./VirtualJoystick";
+import RotatePrompt from "./RotatePrompt";
+import {
+  enterGameFullscreen,
+  exitGameFullscreen,
+  isPortraitPhone,
+  isCurrentlyFullscreen,
+} from "../utils/mobileGameMode";
 
 const WORLD_WIDTH = 4920;
 const GROUND_Y = 392;
@@ -277,10 +284,13 @@ const ContraGame = ({ muted, onToggleMute, onSwitchToMap }) => {
   const [musicOn, setMusicOn] = useState(true);
   const [isTouchDevice, setIsTouchDevice] = useState(false);
   const [showJoystick, setShowJoystick] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [needsRotate, setNeedsRotate] = useState(false);
+  const [rotateDismissed, setRotateDismissed] = useState(false);
   const [autoFire, setAutoFire] = useState(false);
   const [toast, setToast] = useState(null);
 
-  /* Auto-detect mobile / touch devices -> automatically show joystick & enable Auto-Fire */
+  /* Auto-detect mobile / touch devices + portrait rotate check + fullscreen sync */
   useEffect(() => {
     const checkTouch = () => {
       const touch =
@@ -292,11 +302,28 @@ const ContraGame = ({ muted, onToggleMute, onSwitchToMap }) => {
         setShowJoystick(true);
         setAutoFire(true);
       }
+      setNeedsRotate(isPortraitPhone());
+      if (!isPortraitPhone()) setRotateDismissed(false);
     };
+    const onFsChange = () => setIsFullscreen(isCurrentlyFullscreen());
     checkTouch();
+    onFsChange();
     window.addEventListener("resize", checkTouch);
-    return () => window.removeEventListener("resize", checkTouch);
+    window.addEventListener("orientationchange", checkTouch);
+    document.addEventListener("fullscreenchange", onFsChange);
+    document.addEventListener("webkitfullscreenchange", onFsChange);
+    return () => {
+      window.removeEventListener("resize", checkTouch);
+      window.removeEventListener("orientationchange", checkTouch);
+      document.removeEventListener("fullscreenchange", onFsChange);
+      document.removeEventListener("webkitfullscreenchange", onFsChange);
+    };
   }, []);
+
+  const handleBackToHub = useCallback(async () => {
+    await exitGameFullscreen();
+    onSwitchToMap();
+  }, [onSwitchToMap]);
 
   const handleJoystickChange = useCallback((dirs) => {
     keysRef.current.left = dirs.left;
@@ -402,8 +429,11 @@ const ContraGame = ({ muted, onToggleMute, onSwitchToMap }) => {
   }, [started]);
 
   const restartGame = useCallback(
-    (lives = 5) => {
+    (lives = 5, requestMobileFs = false) => {
       getRetroAudioCtx();
+      if (requestMobileFs && isTouchDevice && stageRef.current) {
+        enterGameFullscreen(stageRef.current);
+      }
       gameRef.current = createInitialState(lives);
       setPaused(false);
       setToast(null);
@@ -411,7 +441,7 @@ const ContraGame = ({ muted, onToggleMute, onSwitchToMap }) => {
       setHud((prev) => ({ ...prev, konami: lives >= 30 }));
       syncHud(gameRef.current);
     },
-    [syncHud]
+    [syncHud, isTouchDevice]
   );
 
   /* Clear held keys on window blur so movement never gets stuck */
@@ -1694,6 +1724,15 @@ const ContraGame = ({ muted, onToggleMute, onSwitchToMap }) => {
 
   return (
     <div className="relative z-10 w-full pt-16 pb-16">
+      {/* iOS / portrait phone soft rotate prompt */}
+      {needsRotate && !rotateDismissed && (
+        <RotatePrompt
+          title="Contra: Career Ops"
+          onContinue={() => setRotateDismissed(true)}
+          onBack={handleBackToHub}
+        />
+      )}
+
       {/* Compact edge-to-edge toolbar */}
       <div className="w-full px-4 md:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2 bg-[#060a14]/90 border-b border-white/10">
         <div className="flex items-center gap-3">
@@ -1764,15 +1803,25 @@ const ContraGame = ({ muted, onToggleMute, onSwitchToMap }) => {
         </div>
       </div>
 
-      {/* Full-viewport game stage (edge-to-edge, no tiny box!) */}
+      {/* Full-viewport game stage (edge-to-edge, native app feel!) */}
       <div
         ref={stageRef}
-        className="relative w-full h-[calc(100vh-128px)] min-h-[380px] bg-[#050816] overflow-hidden flex items-center justify-center"
+        className={`game-stage relative w-full bg-[#050816] overflow-hidden flex items-center justify-center ${
+          isFullscreen ? "h-screen" : "h-[calc(100vh-128px)] min-h-[380px]"
+        }`}
       >
-        {/* Floating translucent HUD */}
+        {/* Floating translucent HUD with built-in Back/Exit button */}
         {started && (
-          <div className="absolute top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 bg-black/55 backdrop-blur-md border border-white/15 rounded-xl px-4 py-1.5 text-xs font-mono">
-            <div className="flex flex-wrap items-center gap-3 sm:gap-4">
+          <div className="absolute top-2.5 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 bg-black/55 backdrop-blur-md border border-white/15 rounded-xl px-3 py-1.5 text-xs font-mono pointer-events-auto">
+            <div className="flex flex-wrap items-center gap-2.5 sm:gap-4">
+              <button
+                type="button"
+                onClick={handleBackToHub}
+                aria-label="Exit game and return to hub"
+                className="px-2.5 py-0.5 rounded-lg bg-white/15 hover:bg-white/25 text-white font-bold"
+              >
+                ← Back
+              </button>
               <span className="text-rose-400 font-bold">
                 {hud.konami ? `★ LIVES ${hud.hp}` : `LIVES ${"❤️".repeat(Math.max(0, hud.hp))}`}
               </span>
@@ -1848,22 +1897,27 @@ const ContraGame = ({ muted, onToggleMute, onSwitchToMap }) => {
           </div>
         )}
 
-        {/* Overlay Virtual 8-way Joystick pinned to bottom corners */}
+        {/* Overlay Ergonomic 8-way Joystick + Arcade Action Buttons */}
         {started && showJoystick && hud.phase === "playing" && (
-          <div className="absolute bottom-4 left-4 right-4 z-30 flex items-end justify-between pointer-events-none select-none">
-            <div className="pointer-events-auto opacity-90">
-              <VirtualJoystick onDirectionChange={handleJoystickChange} size={isTouchDevice ? 116 : 104} />
+          <div className="game-safe-area absolute bottom-3 left-0 right-0 z-30 flex items-end justify-between pointer-events-none select-none">
+            <div className="pointer-events-auto opacity-95">
+              <VirtualJoystick
+                onDirectionChange={handleJoystickChange}
+                size={isTouchDevice ? 140 : 124}
+                mode="8way"
+              />
             </div>
-            <div className="pointer-events-auto flex items-center gap-3 opacity-90">
+            <div className="pointer-events-auto flex items-end gap-4 opacity-95 pb-1">
               <button
                 type="button"
                 onPointerDown={setKey("jump", true)}
                 onPointerUp={setKey("jump", false)}
                 onPointerLeave={setKey("jump", false)}
                 onPointerCancel={setKey("jump", false)}
-                style={{ touchAction: "none" }}
+                onContextMenu={(e) => e.preventDefault()}
+                style={{ touchAction: "none", WebkitTouchCallout: "none" }}
                 aria-label="Flip jump"
-                className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-gradient-to-br from-blue-500/80 to-cyan-500/75 active:scale-95 border-2 border-cyan-200 font-black text-xs text-white shadow-lg flex items-center justify-center"
+                className="w-[74px] h-[74px] sm:w-20 sm:h-20 rounded-full bg-gradient-to-br from-blue-500/85 to-cyan-500/80 active:scale-95 border-2 border-cyan-200 font-black text-xs text-white shadow-xl flex items-center justify-center"
               >
                 JUMP
               </button>
@@ -1873,9 +1927,10 @@ const ContraGame = ({ muted, onToggleMute, onSwitchToMap }) => {
                 onPointerUp={setKey("fire", false)}
                 onPointerLeave={setKey("fire", false)}
                 onPointerCancel={setKey("fire", false)}
-                style={{ touchAction: "none" }}
+                onContextMenu={(e) => e.preventDefault()}
+                style={{ touchAction: "none", WebkitTouchCallout: "none" }}
                 aria-label="Fire weapon"
-                className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-gradient-to-br from-red-500/85 to-orange-500/75 active:scale-95 border-2 border-yellow-300 font-black text-xs text-white shadow-lg flex items-center justify-center"
+                className="w-[82px] h-[82px] sm:w-[88px] sm:h-[88px] mb-5 rounded-full bg-gradient-to-br from-red-500/90 to-orange-500/80 active:scale-95 border-2 border-yellow-300 font-black text-sm text-white shadow-xl flex items-center justify-center"
               >
                 FIRE
               </button>
@@ -1939,7 +1994,7 @@ const ContraGame = ({ muted, onToggleMute, onSwitchToMap }) => {
                 </p>
                 <Motion.button
                   type="button"
-                  onClick={() => restartGame(5)}
+                  onClick={() => restartGame(5, true)}
                   whileHover={{ scale: 1.06 }}
                   whileTap={{ scale: 0.96 }}
                   className="px-9 py-3.5 rounded-full bg-gradient-to-r from-red-500 via-pink-500 to-yellow-400 text-slate-950 font-black text-lg shadow-2xl"

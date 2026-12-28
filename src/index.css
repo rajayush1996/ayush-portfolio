@@ -28,3 +28,16 @@ body {
   background: rgba(236, 72, 153, 0.3);
   color: white;
 }
+
+/* Native-app feel for full-screen mobile games */
+.game-stage {
+  overscroll-behavior: none;
+  touch-action: none;
+}
+
+.game-safe-area {
+  padding-left: max(0.75rem, env(safe-area-inset-left));
+  padding-right: max(0.75rem, env(safe-area-inset-right));
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+

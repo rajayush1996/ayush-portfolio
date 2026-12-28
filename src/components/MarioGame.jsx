@@ -3,6 +3,13 @@ import { motion as Motion, AnimatePresence } from "framer-motion";
 import confetti from "canvas-confetti";
 import { getRetroAudioCtx } from "../utils/contraAudio";
 import VirtualJoystick from "./VirtualJoystick";
+import RotatePrompt from "./RotatePrompt";
+import {
+  enterGameFullscreen,
+  exitGameFullscreen,
+  isPortraitPhone,
+  isCurrentlyFullscreen,
+} from "../utils/mobileGameMode";
 
 const WORLD_WIDTH = 4150;
 const CANVAS_W = 960;
@@ -205,6 +212,9 @@ const MarioGame = ({ muted, onToggleMute, onSwitchHub }) => {
   const [musicOn, setMusicOn] = useState(true);
   const [isTouchDevice, setIsTouchDevice] = useState(false);
   const [showJoystick, setShowJoystick] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [needsRotate, setNeedsRotate] = useState(false);
+  const [rotateDismissed, setRotateDismissed] = useState(false);
   const [toast, setToast] = useState(null);
   const [hud, setHud] = useState({
     hp: 3,
@@ -222,7 +232,7 @@ const MarioGame = ({ muted, onToggleMute, onSwitchHub }) => {
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
 
-  /* Auto-detect touch/mobile for joystick */
+  /* Auto-detect touch/mobile + portrait rotate check + fullscreen sync */
   useEffect(() => {
     const check = () => {
       const touch =
@@ -231,11 +241,28 @@ const MarioGame = ({ muted, onToggleMute, onSwitchHub }) => {
         window.innerWidth < 1024;
       setIsTouchDevice(touch);
       if (touch) setShowJoystick(true);
+      setNeedsRotate(isPortraitPhone());
+      if (!isPortraitPhone()) setRotateDismissed(false);
     };
+    const onFsChange = () => setIsFullscreen(isCurrentlyFullscreen());
     check();
+    onFsChange();
     window.addEventListener("resize", check);
-    return () => window.removeEventListener("resize", check);
+    window.addEventListener("orientationchange", check);
+    document.addEventListener("fullscreenchange", onFsChange);
+    document.addEventListener("webkitfullscreenchange", onFsChange);
+    return () => {
+      window.removeEventListener("resize", check);
+      window.removeEventListener("orientationchange", check);
+      document.removeEventListener("fullscreenchange", onFsChange);
+      document.removeEventListener("webkitfullscreenchange", onFsChange);
+    };
   }, []);
+
+  const handleBackToHub = useCallback(async () => {
+    await exitGameFullscreen();
+    onSwitchHub();
+  }, [onSwitchHub]);
 
   /* Fast honest 1% -> 100% loader */
   useEffect(() => {
@@ -323,14 +350,20 @@ const MarioGame = ({ muted, onToggleMute, onSwitchHub }) => {
     });
   }, []);
 
-  const restart = useCallback(() => {
-    getRetroAudioCtx();
-    gameRef.current = createInitialState();
-    setPaused(false);
-    setToast(null);
-    setStarted(true);
-    syncHud(gameRef.current);
-  }, [syncHud]);
+  const restart = useCallback(
+    (requestMobileFs = false) => {
+      getRetroAudioCtx();
+      if (requestMobileFs && isTouchDevice && stageRef.current) {
+        enterGameFullscreen(stageRef.current);
+      }
+      gameRef.current = createInitialState();
+      setPaused(false);
+      setToast(null);
+      setStarted(true);
+      syncHud(gameRef.current);
+    },
+    [syncHud, isTouchDevice]
+  );
 
   const handleJoystick = useCallback((dirs) => {
     keysRef.current.left = dirs.left;
@@ -921,6 +954,15 @@ const MarioGame = ({ muted, onToggleMute, onSwitchHub }) => {
 
   return (
     <div className="relative z-10 w-full pt-16 pb-16">
+      {/* iOS / portrait phone soft rotate prompt */}
+      {needsRotate && !rotateDismissed && (
+        <RotatePrompt
+          title="Super Ayush Bros"
+          onContinue={() => setRotateDismissed(true)}
+          onBack={handleBackToHub}
+        />
+      )}
+
       {/* Compact edge-to-edge toolbar */}
       <div className="w-full px-4 md:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2 bg-[#060a14]/90 border-b border-white/10">
         <div className="flex items-center gap-3">
@@ -980,15 +1022,25 @@ const MarioGame = ({ muted, onToggleMute, onSwitchHub }) => {
         </div>
       </div>
 
-      {/* Full-viewport game stage (no cramped box!) */}
+      {/* Full-viewport game stage */}
       <div
         ref={stageRef}
-        className="relative w-full h-[calc(100vh-128px)] min-h-[380px] bg-[#3b82f6] overflow-hidden flex items-center justify-center"
+        className={`game-stage relative w-full bg-[#3b82f6] overflow-hidden flex items-center justify-center ${
+          isFullscreen ? "h-screen" : "h-[calc(100vh-128px)] min-h-[380px]"
+        }`}
       >
-        {/* Floating translucent HUD */}
+        {/* Floating translucent HUD with built-in Back/Exit button */}
         {started && (
-          <div className="absolute top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 bg-black/55 backdrop-blur-md border border-white/15 rounded-xl px-4 py-1.5 text-xs font-mono pointer-events-auto">
-            <div className="flex flex-wrap items-center gap-3 sm:gap-4">
+          <div className="absolute top-2.5 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 bg-black/55 backdrop-blur-md border border-white/15 rounded-xl px-3 py-1.5 text-xs font-mono pointer-events-auto">
+            <div className="flex flex-wrap items-center gap-2.5 sm:gap-4">
+              <button
+                type="button"
+                onClick={handleBackToHub}
+                aria-label="Exit game and return to hub"
+                className="px-2.5 py-0.5 rounded-lg bg-white/15 hover:bg-white/25 text-white font-bold"
+              >
+                ← Back
+              </button>
               <span className="text-rose-400 font-bold">{"❤️".repeat(Math.max(0, hud.hp))}</span>
               <span className="text-yellow-300 font-bold">COINS {hud.coins}/{SKILL_COIN_LABELS.length}</span>
               <span className="text-cyan-300 font-bold">SCORE {hud.score}</span>
@@ -1002,7 +1054,7 @@ const MarioGame = ({ muted, onToggleMute, onSwitchHub }) => {
               >
                 {paused ? "Resume" : "Pause"}
               </button>
-              <button type="button" onClick={restart} className="text-white/80 hover:text-white underline">
+              <button type="button" onClick={() => restart(false)} className="text-white/80 hover:text-white underline">
                 Restart
               </button>
             </div>
@@ -1026,21 +1078,26 @@ const MarioGame = ({ muted, onToggleMute, onSwitchHub }) => {
           </div>
         )}
 
-        {/* Overlay Virtual Joystick pinned to bottom corners */}
+        {/* Overlay Ergonomic Horizontal Joystick + Arcade Buttons */}
         {started && showJoystick && hud.phase === "playing" && (
-          <div className="absolute bottom-4 left-4 right-4 z-30 flex items-end justify-between pointer-events-none select-none">
-            <div className="pointer-events-auto opacity-90">
-              <VirtualJoystick onDirectionChange={handleJoystick} size={isTouchDevice ? 112 : 100} />
+          <div className="game-safe-area absolute bottom-3 left-0 right-0 z-30 flex items-end justify-between pointer-events-none select-none">
+            <div className="pointer-events-auto opacity-95">
+              <VirtualJoystick
+                onDirectionChange={handleJoystick}
+                size={isTouchDevice ? 138 : 122}
+                mode="horizontal"
+              />
             </div>
-            <div className="pointer-events-auto flex items-center gap-3 opacity-90">
+            <div className="pointer-events-auto flex items-end gap-4 opacity-95 pb-1">
               <button
                 type="button"
                 onPointerDown={setKey("run", true)}
                 onPointerUp={setKey("run", false)}
                 onPointerLeave={setKey("run", false)}
                 onPointerCancel={setKey("run", false)}
-                style={{ touchAction: "none" }}
-                className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-orange-500/80 active:scale-95 border-2 border-yellow-300 font-black text-xs text-white shadow-lg"
+                onContextMenu={(e) => e.preventDefault()}
+                style={{ touchAction: "none", WebkitTouchCallout: "none" }}
+                className="w-[70px] h-[70px] sm:w-[76px] sm:h-[76px] rounded-full bg-orange-500/85 active:scale-95 border-2 border-yellow-300 font-black text-xs text-white shadow-xl"
               >
                 RUN
               </button>
@@ -1050,8 +1107,9 @@ const MarioGame = ({ muted, onToggleMute, onSwitchHub }) => {
                 onPointerUp={setKey("jump", false)}
                 onPointerLeave={setKey("jump", false)}
                 onPointerCancel={setKey("jump", false)}
-                style={{ touchAction: "none" }}
-                className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-green-500/85 active:scale-95 border-2 border-green-200 font-black text-xs text-white shadow-lg"
+                onContextMenu={(e) => e.preventDefault()}
+                style={{ touchAction: "none", WebkitTouchCallout: "none" }}
+                className="w-[82px] h-[82px] sm:w-[88px] sm:h-[88px] mb-5 rounded-full bg-green-500/90 active:scale-95 border-2 border-green-200 font-black text-sm text-white shadow-xl"
               >
                 JUMP
               </button>
@@ -1107,7 +1165,7 @@ const MarioGame = ({ muted, onToggleMute, onSwitchHub }) => {
                 </p>
                 <Motion.button
                   type="button"
-                  onClick={restart}
+                  onClick={() => restart(true)}
                   whileHover={{ scale: 1.06 }}
                   whileTap={{ scale: 0.96 }}
                   className="px-9 py-3.5 rounded-full bg-gradient-to-r from-yellow-300 via-orange-400 to-red-500 text-slate-950 font-black text-lg shadow-2xl"
@@ -1142,7 +1200,7 @@ const MarioGame = ({ muted, onToggleMute, onSwitchHub }) => {
             </p>
             <button
               type="button"
-              onClick={restart}
+              onClick={() => restart(false)}
               className="px-8 py-3 rounded-full bg-gradient-to-r from-yellow-300 to-red-500 text-slate-950 font-black"
             >
               ↻ Try Again
@@ -1163,7 +1221,7 @@ const MarioGame = ({ muted, onToggleMute, onSwitchHub }) => {
             <div className="flex flex-wrap justify-center gap-3">
               <button
                 type="button"
-                onClick={restart}
+                onClick={() => restart(false)}
                 className="px-7 py-2.5 rounded-full bg-gradient-to-r from-yellow-300 to-green-400 text-slate-950 font-black"
               >
                 ↻ Play Again

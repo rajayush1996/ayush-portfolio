@@ -4,6 +4,8 @@ import confetti from "canvas-confetti";
 import ContraGame from "../components/ContraGame";
 import MarioGame from "../components/MarioGame";
 import TerminalJourney from "../components/TerminalJourney";
+import RotatePrompt from "../components/RotatePrompt";
+import { enterGameFullscreen, exitGameFullscreen, isTouchOrMobile } from "../utils/mobileGameMode";
 
 const GAME_TITLE = "My Journey";
 
@@ -940,6 +942,7 @@ const CountdownLaunch = ({ onComplete, muted, onToggleMute }) => {
 /* ============ MAIN ============ */
 const MyJourney = () => {
   const [mode, setMode] = useState("hub"); /* hub | mario | contra | map | terminal */
+  const [mapRotateDismissed, setMapRotateDismissed] = useState(false);
   const [launched, setLaunched] = useState(false);
   const [muted, setMuted] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -978,13 +981,14 @@ const MyJourney = () => {
     });
   }, [stopThruster]);
 
-  /* Cleanup on unmount: cancel rAF, timeouts, thruster audio, speech */
+  /* Cleanup on unmount: cancel rAF, timeouts, thruster audio, speech, fullscreen */
   useEffect(() => {
     return () => {
       if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
       if (portraitTimerRef.current) clearTimeout(portraitTimerRef.current);
       stopThruster();
       window.speechSynthesis?.cancel();
+      exitGameFullscreen();
     };
   }, [stopThruster]);
 
@@ -1415,11 +1419,30 @@ const MyJourney = () => {
     <div className="relative min-h-screen bg-[#060a14] text-white overflow-x-hidden">
       <Starfield />
 
+      {/* iOS / portrait rotate prompt for Rocket Map */}
+      {isPortrait && !mapRotateDismissed && (
+        <RotatePrompt
+          title="Rocket Timeline Map"
+          onContinue={() => setMapRotateDismissed(true)}
+          onBack={async () => {
+            stopThruster();
+            window.speechSynthesis?.cancel();
+            await exitGameFullscreen();
+            setMode("hub");
+          }}
+        />
+      )}
+
       {/* Countdown launch gate */}
       <AnimatePresence>
         {!launched && (
           <CountdownLaunch
-            onComplete={() => setLaunched(true)}
+            onComplete={() => {
+              if (isTouchOrMobile()) {
+                enterGameFullscreen(document.documentElement);
+              }
+              setLaunched(true);
+            }}
             muted={muted}
             onToggleMute={toggleMute}
           />
@@ -1499,16 +1522,30 @@ const MyJourney = () => {
             </div>
           </Motion.div>
 
-          {/* Compact landscape floating mute button */}
+          {/* Compact landscape floating controls */}
           {mLandscape && (
-            <button
-              type="button"
-              onClick={toggleMute}
-              aria-label={muted ? "Unmute sound" : "Mute sound"}
-              className="fixed top-3 right-3 z-50 px-3 py-1.5 rounded-full bg-[#060a14]/80 border border-white/15 text-white/70 text-xs backdrop-blur-md"
-            >
-              {muted ? "🔇" : "🔊"}
-            </button>
+            <div className="fixed top-3 left-3 right-3 z-50 flex items-center justify-between pointer-events-none">
+              <button
+                type="button"
+                onClick={async () => {
+                  stopThruster();
+                  window.speechSynthesis?.cancel();
+                  await exitGameFullscreen();
+                  setMode("hub");
+                }}
+                className="pointer-events-auto px-3 py-1.5 rounded-full bg-[#060a14]/85 border border-white/20 text-white text-xs font-bold backdrop-blur-md"
+              >
+                ← Back
+              </button>
+              <button
+                type="button"
+                onClick={toggleMute}
+                aria-label={muted ? "Unmute sound" : "Mute sound"}
+                className="pointer-events-auto px-3 py-1.5 rounded-full bg-[#060a14]/85 border border-white/15 text-white/80 text-xs backdrop-blur-md"
+              >
+                {muted ? "🔇" : "🔊"}
+              </button>
+            </div>
           )}
 
           {/* Spacer below fixed navbar + header */}
